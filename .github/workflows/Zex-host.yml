@@ -1,0 +1,49 @@
+name: "Fake 24/7 VPS"
+
+on:
+  workflow_dispatch: # Allows manual trigger
+  schedule:
+    - cron: '*/5 * * * *' # Runs every 5 minutes to check if the main job is alive
+
+jobs:
+  main-vps-job:
+    name: "Main VPS (6-hour runner)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup environment
+        run: |
+          # Install any dependencies you need, e.g., Python, Node.js
+          sudo apt-get update
+          # Example: sudo apt-get install -y nodejs python3
+
+      - name: Run your persistent script
+        run: |
+          # This is your "server" code. It will run for 6 hours and then be killed.
+          # Example: A simple Python HTTP server or a Node.js app.
+          # Replace this with your own code.
+          python3 -m http.server 8080 &
+
+          # OR a Node.js example:
+          # npm install
+          # node server.js &
+
+          # We need to keep the job alive for 6 hours.
+          # The 'timeout' command is a clean way to do this.
+          timeout 355m bash -c 'while true; do sleep 60; done' # 355 minutes = 5h55m (leaving a buffer)
+
+  watchdog:
+    name: "Watchdog (Keeps it alive)"
+    runs-on: ubuntu-latest
+    needs: main-vps-job
+    # This job will always fail because the main job gets cancelled after 6h.
+    if: ${{ always() && needs.main-vps-job.result == 'failure' }}
+    steps:
+      - name: Restart the main job on failure (likely timeout)
+        run: |
+          echo "The main VPS job likely timed out after 6 hours. The watchdog is restarting it."
+          # This step can't actually trigger a new workflow easily, proving the flaw.
+        # A more abusive method would use the GitHub API to trigger a new workflow_dispatch event.
+        # This is the step that would clearly violate ToS.
